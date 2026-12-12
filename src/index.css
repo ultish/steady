@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --paper: #f3efe6;
+  --paper-2: #e6dfd3;
+  --card: #fffdf9;
+  --ink: #1b1914;
+  --muted: #4e4940;
+  --line: #e0d6c8;
+  --accent: #b8431f;
+  --accent-ink: #fff7f2;
+  --good: #176643;
+  --good-soft: #e4f2ea;
+  --warn: #6d4c0e;
+  --warn-bg: #f6edd6;
+  --fig: #24302b;
+  --fig-far: #66746c;
+  --joint: #f7f3ec;
+  --gear: #c4622d;
+  --gear-deep: #8a3e16;
+  --couch: #8a705c;
+  --couch-top: #d2bba4;
+  --gaze: #1f7a56;
+  --floor: #d5cbbd;
+  --shadow: 0 16px 40px rgba(70, 48, 20, 0.07);
+  color-scheme: light;
+}
+
+.dark {
+  --paper: #101311;
+  --paper-2: #1a1f1b;
+  --card: #1b201c;
+  --ink: #f4f0e7;
+  --muted: #c2bbb0;
+  --line: #313833;
+  --accent: #f0a27e;
+  --accent-ink: #2a130c;
+  --good: #9ad7b8;
+  --good-soft: #173128;
+  --warn: #efd29a;
+  --warn-bg: #2c2618;
+  --fig: #f3ecdf;
+  --fig-far: #b7ad9e;
+  --joint: #1b201c;
+  --gear: #f0a56e;
+  --gear-deep: #c47848;
+  --couch: #6d5848;
+  --couch-top: #b19780;
+  --gaze: #9ad7b8;
+  --floor: #2c332e;
+  --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Fraunces", ui-serif, Georgia, "Times New Roman", serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 17px;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+#root {
+  background:
+    radial-gradient(1200px 500px at 10% -10%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 50%),
+    var(--paper);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
