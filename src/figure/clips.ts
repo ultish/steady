@@ -1,8 +1,19 @@
-import { sideJoints } from './kinematics.ts'
+import { lerpPose, lockNeck, sideJoints } from './kinematics.ts'
 import {
+  CALF_POST,
   GROUND_Y,
   HANG_BAR,
   PULL_BAR,
+  PUSH_GRIP,
+  PUSH_GRIP_FAR,
+  PUSH_TOE,
+  PUSH_TOE_FAR,
+  ROW_GRIP,
+  ROW_GRIP_FAR,
+  ROW_TOE,
+  ROW_TOE_FAR,
+  SEAT,
+  SPLIT_COUCH,
   calfPose,
   circlePose,
   curlPose,
@@ -26,11 +37,16 @@ const LOWER: PhaseDef = { key: 'lower', label: 'Lower', seconds: 3, hint: '3s' }
 const PAUSE: PhaseDef = { key: 'pause', label: 'Pause', seconds: 1, hint: '1s' }
 const LIFT: PhaseDef = { key: 'lift', label: 'Lift', seconds: 1, hint: '' }
 
+const floor = { type: 'floor', y: GROUND_Y } as const
+
+function depthOf(phase: number, t: number) {
+  return phase === 0 ? t : phase === 1 ? 1 : 1 - t
+}
+
 function tempo(
   id: string,
   label: string,
-  top: Pose,
-  bottom: Pose,
+  at: (depth: number) => Pose,
   gear: Gear[],
   gaze: Gaze,
   caption: string,
@@ -40,44 +56,63 @@ function tempo(
     id,
     label,
     phases: [LOWER, PAUSE, LIFT],
-    from: [top, bottom, bottom],
-    to: [bottom, bottom, top],
+    from: [at(0), at(1), at(1)],
+    to: [at(1), at(1), at(0)],
     gear,
     plants,
     gaze,
     sway: 0,
     caption,
+    sample: (phase, t) => at(depthOf(phase, t)),
   }
 }
 
-const FEET = {
-  near: { x: 246, y: GROUND_Y, bend: -1 },
-  far: { x: 230, y: GROUND_Y, bend: -1 },
-}
-
-function ringsBetween(a: SidePose, b: SidePose, lift: number): Gear {
-  const left = sideJoints(a, 'face')
-  const right = sideJoints(b, 'face')
+function movingRings(start: SidePose, end: SidePose, anchorY: number): Gear {
+  const a = sideJoints(start, 'face')
+  const b = sideJoints(end, 'face')
   return {
     type: 'rings',
-    anchorY: Math.min(left.wrist.y, left.wrist2.y, right.wrist.y, right.wrist2.y) - lift,
-    anchorNear: (left.wrist.x + right.wrist.x) / 2,
-    anchorFar: (left.wrist2.x + right.wrist2.x) / 2,
+    anchorY,
+    anchorNear: (a.wrist.x + b.wrist.x) / 2,
+    anchorFar: (a.wrist2.x + b.wrist2.x) / 2,
   }
 }
 
-const floor = { type: 'floor', y: GROUND_Y } as const
+const pushRings: Gear = {
+  type: 'rings',
+  anchorY: 24,
+  anchorNear: PUSH_GRIP.x,
+  anchorFar: PUSH_GRIP_FAR.x,
+  live: { x: PUSH_GRIP.x, y: PUSH_GRIP.y, x2: PUSH_GRIP_FAR.x, y2: PUSH_GRIP_FAR.y, bend: 1 },
+}
 
-const pushTop = pushupPose(0)
-const pushBot = pushupPose(1)
-const rowTop = rowPose(1)
-const rowBot = rowPose(0)
-const faceTop = facePullPose(1)
-const faceBot = facePullPose(0)
-const curlTop = curlPose(1)
-const curlBot = curlPose(0)
-const flyIn = flyPose(0)
-const flyOut = flyPose(1)
+const rowRings: Gear = {
+  type: 'rings',
+  anchorY: 18,
+  anchorNear: ROW_GRIP.x,
+  anchorFar: ROW_GRIP_FAR.x,
+  live: { x: ROW_GRIP.x, y: ROW_GRIP.y, x2: ROW_GRIP_FAR.x, y2: ROW_GRIP_FAR.y, bend: -1 },
+}
+
+const hangBar: Gear = {
+  type: 'bar',
+  x1: HANG_BAR.x1,
+  x2: HANG_BAR.x2,
+  y: HANG_BAR.y,
+  grip: 'over',
+  live: { gripX: 230, gripY: HANG_BAR.gripY, bend: 1 },
+}
+
+function pullBar(grip: 'over' | 'under', bend: number): Gear {
+  return {
+    type: 'bar',
+    x1: PULL_BAR.x1,
+    x2: PULL_BAR.x2,
+    y: PULL_BAR.y,
+    grip,
+    live: { gripX: PULL_BAR.gripX, gripY: PULL_BAR.gripY, bend },
+  }
+}
 
 const CLIPS: Record<string, AnimPart[]> = {
   'dead-hang': [
@@ -91,12 +126,11 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [hangPose(0.35), hangPose(0), hangPose(0)],
       to: [hangPose(0), hangPose(0), hangPose(0)],
-      gear: [
-        { type: 'bar', x1: HANG_BAR.x1, x2: HANG_BAR.x2, y: HANG_BAR.y, grip: 'over', live: { gripX: 230, gripY: HANG_BAR.gripY, bend: 1 } },
-      ],
+      gear: [hangBar],
       gaze: 'front',
-      sway: 7,
+      sway: 6,
       caption: 'Gaze stays level. Shoulders relax away from the ears.',
+      sample: (phase, t) => hangPose(phase === 0 ? 0.35 * (1 - t) : 0),
     },
   ],
   'scap-circles': [
@@ -110,12 +144,11 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [hangPose(0), hangPose(0), hangPose(1)],
       to: [hangPose(0), hangPose(1), hangPose(0)],
-      gear: [
-        { type: 'bar', x1: HANG_BAR.x1, x2: HANG_BAR.x2, y: HANG_BAR.y, grip: 'over', live: { gripX: 230, gripY: HANG_BAR.gripY, bend: 1 } },
-      ],
+      gear: [hangBar],
       gaze: 'front',
       sway: 2,
       caption: 'Elbows stay straight. The body rises as the shoulder blades drop.',
+      sample: (phase, t) => hangPose(phase === 0 ? 0 : phase === 1 ? t : 1 - t),
     },
     {
       id: 'circles',
@@ -125,39 +158,46 @@ const CLIPS: Record<string, AnimPart[]> = {
         { key: 'pause', label: 'Pause', seconds: 1, hint: '1s' },
         { key: 'lower', label: 'Lower', seconds: 2, hint: '' },
       ],
-      from: [circlePose(18, 0.82), circlePose(180, 0.35), circlePose(180, 0.35)],
-      to: [circlePose(180, 0.35), circlePose(180, 0.35), circlePose(378, 0.82)],
+      from: [circlePose(16), circlePose(180), circlePose(180)],
+      to: [circlePose(180), circlePose(180), circlePose(380)],
       gear: [floor, { type: 'dumbbell', hand: 'both', size: 0.72, tag: '2 kg' }],
       gaze: 'front',
       sway: 0,
       caption: 'Arms circle. The head does not tip back to follow them.',
+      sample: (phase, t) => {
+        const abd = phase === 0 ? 16 + 164 * t : phase === 1 ? 180 : 180 + 200 * t
+        return circlePose(abd)
+      },
     },
   ],
   'squat-hinge': [
-    tempo('squat', 'Squats', squatPose(0), squatPose(1), [floor], 'face', 'Heels stay down. Chest and chin travel together.', FEET),
-    tempo('hinge', 'Hip hinges', hingePose(0), hingePose(1), [floor], 'face', 'Hips go back. Gaze follows the chest toward the floor, not up.', {
-      near: { x: 250, y: GROUND_Y, bend: -1 },
-      far: { x: 232, y: GROUND_Y, bend: -1 },
-    }),
+    tempo('squat', 'Squats', squatPose, [floor], 'face', 'Heels stay down. Chest and chin travel together.'),
+    tempo(
+      'hinge',
+      'Hip hinges',
+      hingePose,
+      [floor],
+      'face',
+      'Hips go back. Gaze follows the chest toward the floor, not up.',
+    ),
   ],
   'ring-pushup': [
     tempo(
       'main',
       'Ring push-up',
-      pushTop,
-      pushBot,
-      [floor, ringsBetween(pushTop, pushBot, 110)],
+      pushupPose,
+      [floor, pushRings],
       'face',
       'Lower between the rings, then turn them slightly out at the top.',
+      { toe: PUSH_TOE, toe2: PUSH_TOE_FAR },
     ),
   ],
   'chin-up': [
     tempo(
       'main',
       'Chin-up',
-      pullPose(1, 'chin'),
-      pullPose(0, 'chin'),
-      [{ type: 'bar', x1: PULL_BAR.x1, x2: PULL_BAR.x2, y: PULL_BAR.y, grip: 'under' }],
+      (depth) => pullPose(1 - depth, 'chin'),
+      [pullBar('under', 1)],
       'level',
       'Palms face you. Stop with the head still under the bar.',
     ),
@@ -166,19 +206,10 @@ const CLIPS: Record<string, AnimPart[]> = {
     tempo(
       'main',
       'Split squat',
-      splitPose(0),
-      splitPose(1),
-      [
-        floor,
-        { type: 'couch', x: 78, y: 236, w: 128, h: 82 },
-        { type: 'kettlebell', hand: 'near', size: 1, tag: '12 kg' },
-      ],
+      splitPose,
+      [floor, { type: 'couch', ...SPLIT_COUCH }, { type: 'kettlebell', hand: 'near', size: 1, tag: '12 kg' }],
       'face',
-      'Back foot on the couch. Eyes stay on the floor ahead.',
-      {
-        near: { x: 292, y: GROUND_Y, bend: -1 },
-        far: { x: 160, y: 236, bend: 1 },
-      },
+      'Back foot on the couch. The kettlebell hangs at your side.',
     ),
   ],
   'face-pull': [
@@ -190,21 +221,21 @@ const CLIPS: Record<string, AnimPart[]> = {
         { key: 'pause', label: 'Pause', seconds: 1, hint: '1s' },
         { key: 'lower', label: 'Lower', seconds: 3, hint: '3s' },
       ],
-      from: [faceBot, faceTop, faceTop],
-      to: [faceTop, faceTop, faceBot],
-      gear: [floor, ringsBetween(faceTop, faceBot, 70)],
+      from: [facePullPose(0), facePullPose(1), facePullPose(1)],
+      to: [facePullPose(1), facePullPose(1), facePullPose(0)],
+      gear: [floor, movingRings(facePullPose(0), facePullPose(1), 36)],
       gaze: 'face',
       sway: 0,
       caption: 'Elbows high, hands toward the forehead. Chin does not tilt up.',
+      sample: (phase, t) => facePullPose(depthOf(phase, t)),
     },
   ],
   'ring-curl': [
     tempo(
       'main',
       'Ring curl',
-      curlTop,
-      curlBot,
-      [floor, ringsBetween(curlTop, curlBot, 78)],
+      (depth) => curlPose(1 - depth),
+      [floor, movingRings(curlPose(0), curlPose(1), 28)],
       'level',
       'Elbows stay high. Only the elbow bends.',
     ),
@@ -213,15 +244,10 @@ const CLIPS: Record<string, AnimPart[]> = {
     tempo(
       'main',
       'Calf raise',
-      calfPose(1),
-      calfPose(0),
-      [
-        floor,
-        { type: 'post', x: 150, y: GROUND_Y, h: 168 },
-        { type: 'kettlebell', hand: 'far', size: 0.82, tag: '8 kg' },
-      ],
+      (depth) => calfPose(1 - depth),
+      [floor, { type: 'post', ...CALF_POST }, { type: 'kettlebell', hand: 'near', size: 0.82, tag: '8 kg' }],
       'level',
-      '3 seconds down into the Achilles stretch, then pause.',
+      '3 seconds down into the heel, then pause.',
     ),
   ],
   'ring-row': [
@@ -233,33 +259,32 @@ const CLIPS: Record<string, AnimPart[]> = {
         { key: 'pause', label: 'Pause', seconds: 1, hint: '1s' },
         { key: 'lower', label: 'Lower', seconds: 3, hint: '3s' },
       ],
-      from: [rowBot, rowTop, rowTop],
-      to: [rowTop, rowTop, rowBot],
-      gear: [floor, ringsBetween(rowTop, rowBot, 86)],
+      from: [rowPose(0), rowPose(1), rowPose(1)],
+      to: [rowPose(1), rowPose(1), rowPose(0)],
+      gear: [floor, rowRings],
+      plants: { toe: ROW_TOE, toe2: ROW_TOE_FAR },
       gaze: 'face',
       sway: 0,
       caption: 'Pause at the ribs. Neck stays with the chest — don’t look up.',
+      sample: (phase, t) => rowPose(depthOf(phase, t)),
     },
   ],
   'single-rdl': [
     tempo(
       'main',
       'Single-leg RDL',
-      rdlPose(0),
-      rdlPose(1),
+      rdlPose,
       [floor, { type: 'kettlebell', hand: 'far', size: 1, tag: '12 kg' }],
       'face',
       'Opposite hand holds the bell. Head stays in line with the spine.',
-      { near: { x: 268, y: GROUND_Y, bend: -1 } },
     ),
   ],
   'ring-fly': [
     tempo(
       'main',
       'Ring fly',
-      flyIn,
-      flyOut,
-      [floor, { type: 'rings-front', anchorY: 78, left: 150, right: 310 }],
+      flyPose,
+      [floor, { type: 'rings-front', anchorY: 42, left: 130, right: 330 }],
       'front',
       'Waist-height rings, a soft elbow, and a slow open.',
     ),
@@ -268,21 +293,18 @@ const CLIPS: Record<string, AnimPart[]> = {
     tempo(
       'main',
       'Goblet squat',
-      gobletPose(0),
-      gobletPose(1),
+      gobletPose,
       [floor, { type: 'kettlebell', hand: 'goblet', size: 1, tag: '12 kg' }],
       'face',
       '3 seconds down, 1 second at the bottom. Chin stays tucked.',
-      FEET,
     ),
   ],
   'pull-up': [
     tempo(
       'main',
       'Pull-up',
-      pullPose(1, 'pull'),
-      pullPose(0, 'pull'),
-      [{ type: 'bar', x1: PULL_BAR.x1, x2: PULL_BAR.x2, y: PULL_BAR.y, grip: 'over' }],
+      (depth) => pullPose(1 - depth, 'pull'),
+      [pullBar('over', -1)],
       'level',
       'Palms away. Stop before the chin reaches past the bar.',
     ),
@@ -296,32 +318,27 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [pullPose(0, 'pull'), pullPose(1, 'pull'), pullPose(0, 'pull')],
       to: [pullPose(1, 'pull'), pullPose(0, 'pull'), pullPose(0, 'pull')],
-      gear: [{ type: 'bar', x1: PULL_BAR.x1, x2: PULL_BAR.x2, y: PULL_BAR.y, grip: 'over' }],
+      gear: [pullBar('over', -1)],
       gaze: 'level',
       sway: 0,
       caption: 'Step or jump to the top, then lower for 5 controlled seconds.',
+      sample: (phase, t) => pullPose(phase === 0 ? t : phase === 1 ? 1 - t : 0, 'pull'),
     },
   ],
   'cuff-wrist': [
     tempo(
       'rotate',
       'External rotation',
-      erPose(1),
-      erPose(0),
-      [{ type: 'floor', y: 268 }, { type: 'pillow' }, { type: 'dumbbell', hand: 'near', size: 0.7, tag: '2 kg' }],
+      (depth) => erPose(1 - depth),
+      [{ type: 'floor', y: GROUND_Y }, { type: 'pillow' }, { type: 'dumbbell', hand: 'near', size: 0.7, tag: '2 kg' }],
       'face',
       'Elbow stays pinned. Head rests in line with the spine.',
     ),
     tempo(
       'wrist',
       'Wrist curl',
-      wristPose(1),
-      wristPose(0),
-      [
-        floor,
-        { type: 'couch', x: 96, y: 228, w: 150, h: 90 },
-        { type: 'dumbbell', hand: 'near', size: 0.85, tag: '4 kg' },
-      ],
+      (depth) => wristPose(1 - depth),
+      [floor, { type: 'couch', ...SEAT }, { type: 'dumbbell', hand: 'near', size: 0.85, tag: '4 kg' }],
       'level',
       'Forearm stays on the thigh. Only the wrist moves, slowly down.',
     ),
@@ -336,3 +353,28 @@ export function partById(exerciseId: string, partId: string): AnimPart | undefin
   const parts = partsFor(exerciseId)
   return parts.find((part) => part.id === partId) ?? parts[0]
 }
+
+export function poseInPhase(part: AnimPart, phase: number, t: number): Pose {
+  const clamped = Math.min(1, Math.max(0, t))
+  const index = Math.min(part.phases.length - 1, Math.max(0, phase))
+  const raw = part.sample
+    ? part.sample(index, clamped)
+    : lerpPose(part.from[index] ?? part.from[0]!, part.to[index] ?? part.to[0]!, clamped)
+  return lockNeck(raw)
+}
+
+export function poseAtCycle(part: AnimPart, fraction: number): Pose {
+  const total = part.phases.reduce((sum, phase) => sum + phase.seconds, 0) || 1
+  if (fraction >= 1) return poseInPhase(part, part.phases.length - 1, 1)
+  let time = Math.min(Math.max(fraction, 0), 0.9999) * total
+  for (let index = 0; index < part.phases.length; index++) {
+    const duration = part.phases[index]?.seconds || 1
+    if (time <= duration || index === part.phases.length - 1) {
+      return poseInPhase(part, index, duration === 0 ? 0 : time / duration)
+    }
+    time -= duration
+  }
+  return poseInPhase(part, 0, 0)
+}
+
+export const CLIP_IDS = Object.keys(CLIPS)

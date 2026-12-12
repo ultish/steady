@@ -1,4 +1,4 @@
-import { L, TUCK, type FrontPose, type Pose, type Pt, type SidePose } from './types.ts'
+import { L, TUCK, type FrontPose, type Gear, type Plant, type Pose, type Pt, type SidePose, type ToePlant } from './types.ts'
 
 export function tip(x: number, y: number, deg: number, len: number): Pt {
   const r = (deg * Math.PI) / 180
@@ -79,7 +79,7 @@ export function lockNeck(pose: Pose): Pose {
   return { ...pose, neckTilt: TUCK }
 }
 
-type SideJoints = {
+export type SideJoints = {
   hip: Pt
   shoulder: Pt
   head: Pt
@@ -96,6 +96,7 @@ type SideJoints = {
   knee2: Pt
   ankle2: Pt
   toe2: Pt
+  heel2: Pt
   chest: Pt
   eye: Pt
   gazeEnd: Pt
@@ -124,13 +125,15 @@ export function sideJoints(pose: SidePose, gaze: 'face' | 'level' | 'front'): Si
   const knee2 = tip(hip.x, hip.y, pose.thigh2, L.thigh)
   const ankle2 = tip(knee2.x, knee2.y, pose.shin2, L.shin)
   const toe2 = tip(ankle2.x, ankle2.y, pose.foot2, L.foot)
-  const chest = tip(shoulder.x, shoulder.y, pose.torso + 48, 28)
+  const heel2 = tip(ankle2.x, ankle2.y, pose.foot2 + 180, 7)
+  const chest = tip(shoulder.x, shoulder.y, pose.torso + 48, 22)
   const face = faceVector(pose.neck)
   const eye = { x: head.x + face.x * 6.5, y: head.y + face.y * 5.5 }
+  const gazeLen = 8
   const gazeEnd =
     gaze === 'level'
-      ? { x: eye.x + 26, y: eye.y }
-      : { x: eye.x + face.x * 26, y: eye.y + face.y * 26 }
+      ? { x: eye.x + gazeLen, y: eye.y }
+      : { x: eye.x + face.x * gazeLen, y: eye.y + face.y * gazeLen }
   return {
     hip,
     shoulder,
@@ -148,6 +151,7 @@ export function sideJoints(pose: SidePose, gaze: 'face' | 'level' | 'front'): Si
     knee2,
     ankle2,
     toe2,
+    heel2,
     chest,
     eye,
     gazeEnd,
@@ -172,27 +176,27 @@ export type FrontJoints = {
   chest: Pt
 }
 
-function frontArm(
-  side: -1 | 1,
-  shoulder: Pt,
-  abd: number,
-  elb: number,
-  forward: number,
-  cx: number,
-): { elbow: Pt; wrist: Pt } {
+function frontArm(side: -1 | 1, shoulder: Pt, abd: number, elb: number): { elbow: Pt; wrist: Pt } {
   const uAngle = side === -1 ? 180 + abd : 180 - abd
-  let elbow = tip(shoulder.x, shoulder.y, uAngle, L.uarm)
+  const elbow = tip(shoulder.x, shoulder.y, uAngle, L.uarm)
   const fAngle = uAngle + side * elb
-  let wrist = tip(elbow.x, elbow.y, fAngle, L.farm)
-  elbow = {
-    x: elbow.x + (cx - elbow.x) * forward * 0.62,
-    y: elbow.y + 12 * forward,
-  }
-  wrist = {
-    x: wrist.x + (cx + side * 12 - wrist.x) * forward * 0.8,
-    y: wrist.y + 8 * forward,
-  }
+  const wrist = tip(elbow.x, elbow.y, fAngle, L.farm)
   return { elbow, wrist }
+}
+
+/** How far a nearly straight front-view foot sits below the hip. */
+export function frontLegDrop(kneeBend: number): number {
+  return frontLeg({ x: 0, y: 0 }, 1, kneeBend).ankle.y
+}
+
+function frontLeg(hip: Pt, side: -1 | 1, kneeBend: number): { knee: Pt; ankle: Pt } {
+  const flex = (Math.min(Math.max(kneeBend, 0), 70) * Math.PI) / 180
+  const kneeDx = side * (6 + Math.sin(flex) * 8)
+  const kneeDy = Math.sqrt(Math.max(0, L.thigh * L.thigh - kneeDx * kneeDx))
+  const knee = { x: hip.x + kneeDx, y: hip.y + kneeDy }
+  const shinDx = side * Math.sin(flex) * -5
+  const shinDy = Math.sqrt(Math.max(0, L.shin * L.shin - shinDx * shinDx))
+  return { knee, ankle: { x: knee.x + shinDx, y: knee.y + shinDy } }
 }
 
 export function frontJoints(pose: FrontPose): FrontJoints {
@@ -202,38 +206,44 @@ export function frontJoints(pose: FrontPose): FrontJoints {
   const hipL = { x: cx - 12, y: pose.hipY }
   const hipR = { x: cx + 12, y: pose.hipY }
   const head = { x: cx + pose.neckTilt * 0.28, y: pose.shoulderY - 34 }
-  const left = frontArm(-1, shoulderL, pose.abdL, pose.elbL, pose.forwardL, cx)
-  const right = frontArm(1, shoulderR, pose.abdR, pose.elbR, pose.forwardR, cx)
-  const leg = (side: -1 | 1, out: number, kneeBend: number, hip: Pt) => {
-    const shorten = Math.cos((Math.min(kneeBend, 40) * Math.PI) / 180)
-    const knee = {
-      x: hip.x + side * (8 + out * 0.35),
-      y: hip.y + L.thigh * (0.62 + 0.38 * shorten),
-    }
-    const ankle = {
-      x: knee.x + side * (4 + out * 0.12),
-      y: knee.y + L.shin * (0.7 + 0.3 * shorten),
-    }
-    return { knee, ankle }
-  }
-  const lLeg = leg(-1, pose.legOutL, pose.kneeL, hipL)
-  const rLeg = leg(1, pose.legOutR, pose.kneeR, hipR)
+  const bend = pose.gripBend ?? 1
+  const left =
+    pose.gripLX != null && pose.gripLY != null
+      ? ik(shoulderL.x, shoulderL.y, pose.gripLX, pose.gripLY, L.uarm, L.farm, bend)
+      : null
+  const right =
+    pose.gripRX != null && pose.gripRY != null
+      ? ik(shoulderR.x, shoulderR.y, pose.gripRX, pose.gripRY, L.uarm, L.farm, -bend)
+      : null
+  const leftArm = left
+    ? { elbow: left.joint, wrist: left.end }
+    : frontArm(-1, shoulderL, pose.abdL, pose.elbL)
+  const rightArm = right
+    ? { elbow: right.joint, wrist: right.end }
+    : frontArm(1, shoulderR, pose.abdR, pose.elbR)
+  const lLeg = frontLeg(hipL, -1, pose.kneeL)
+  const rLeg = frontLeg(hipR, 1, pose.kneeR)
   return {
     hipL,
     hipR,
     shoulderL,
     shoulderR,
     head,
-    elbowL: left.elbow,
-    wristL: left.wrist,
-    elbowR: right.elbow,
-    wristR: right.wrist,
+    elbowL: leftArm.elbow,
+    wristL: leftArm.wrist,
+    elbowR: rightArm.elbow,
+    wristR: rightArm.wrist,
     kneeL: lLeg.knee,
     ankleL: lLeg.ankle,
     kneeR: rLeg.knee,
     ankleR: rLeg.ankle,
     chest: { x: cx, y: pose.shoulderY + 30 },
   }
+}
+
+/** Fingers curl back over a bar or the bottom of a ring instead of stabbing through it. */
+function wrapGrip(elbow: Pt, wrist: Pt): Pt {
+  return tip(wrist.x, wrist.y, ang(elbow.x, elbow.y, wrist.x, wrist.y) - 145, 10)
 }
 
 export function applySideBar(
@@ -243,12 +253,12 @@ export function applySideBar(
   bend: number,
 ): SideJoints {
   const near = ik(joints.shoulder.x, joints.shoulder.y, gripX, gripY, L.uarm, L.farm, bend)
-  const far = ik(joints.shoulder.x - 7, joints.shoulder.y + 1, gripX - 14, gripY, L.uarm, L.farm, bend)
+  const far = ik(joints.shoulder.x, joints.shoulder.y, gripX - 16, gripY + 1, L.uarm, L.farm, bend)
   return {
     ...joints,
     elbow: near.joint,
     wrist: near.end,
-    hand: tip(near.end.x, near.end.y, ang(near.joint.x, near.joint.y, near.end.x, near.end.y), 8),
+    hand: wrapGrip(near.joint, near.end),
     elbow2: far.joint,
     wrist2: far.end,
     hand2: far.end,
@@ -267,6 +277,99 @@ export function applyFrontBar(joints: FrontJoints, gripY: number, bend: number):
     elbowR: right.joint,
     wristR: right.end,
   }
+}
+
+export function applySideRings(
+  joints: SideJoints,
+  live: { x: number; y: number; x2: number; y2: number },
+  bend: number,
+): SideJoints {
+  const near = ik(joints.shoulder.x, joints.shoulder.y, live.x, live.y, L.uarm, L.farm, bend)
+  const far = ik(joints.shoulder.x, joints.shoulder.y, live.x2, live.y2, L.uarm, L.farm, bend)
+  return {
+    ...joints,
+    elbow: near.joint,
+    wrist: near.end,
+    hand: wrapGrip(near.joint, near.end),
+    elbow2: far.joint,
+    wrist2: far.end,
+    hand2: far.end,
+  }
+}
+
+function plantLeg(hip: Pt, plant: Plant) {
+  const solved = ik(hip.x, hip.y, plant.x, plant.y, L.thigh, L.shin, plant.bend)
+  const foot = plant.foot ?? 90
+  return {
+    knee: solved.joint,
+    ankle: solved.end,
+    toe: tip(solved.end.x, solved.end.y, foot, L.foot),
+    heel: tip(solved.end.x, solved.end.y, foot + 180, 8),
+  }
+}
+
+/** Straight plank leg whose toe stays on a floor point. */
+function lockToe(hip: Pt, toe: ToePlant) {
+  const dx = toe.x - hip.x
+  const dy = toe.y - hip.y
+  const dist = Math.hypot(dx, dy) || 1
+  const ux = dx / dist
+  const uy = dy / dist
+  let ankle = { x: toe.x - ux * L.foot, y: toe.y - uy * L.foot }
+  const reach = Math.hypot(ankle.x - hip.x, ankle.y - hip.y)
+  const max = L.thigh + L.shin - 0.15
+  if (reach > max) ankle = { x: hip.x + ux * max, y: hip.y + uy * max }
+  const solved = ik(hip.x, hip.y, ankle.x, ankle.y, L.thigh, L.shin, -1)
+  const foot = ang(solved.end.x, solved.end.y, toe.x, toe.y)
+  return {
+    knee: solved.joint,
+    ankle: solved.end,
+    toe: tip(solved.end.x, solved.end.y, foot, L.foot),
+    heel: tip(solved.end.x, solved.end.y, foot + 180, 7),
+  }
+}
+
+export function resolveSideJoints(
+  pose: SidePose,
+  gear: Gear[],
+  plants: { near?: Plant; far?: Plant; toe?: ToePlant; toe2?: ToePlant } | undefined,
+  gaze: 'face' | 'level' | 'front',
+): SideJoints {
+  let joints = sideJoints(pose, gaze)
+  if (plants?.near) {
+    const leg = plantLeg(joints.hip, plants.near)
+    joints = { ...joints, knee: leg.knee, ankle: leg.ankle, toe: leg.toe, heel: leg.heel }
+  }
+  if (plants?.far) {
+    const leg = plantLeg(joints.hip, plants.far)
+    joints = { ...joints, knee2: leg.knee, ankle2: leg.ankle, toe2: leg.toe, heel2: leg.heel }
+  }
+  if (plants?.toe) {
+    const leg = lockToe(joints.hip, plants.toe)
+    joints = { ...joints, knee: leg.knee, ankle: leg.ankle, toe: leg.toe, heel: leg.heel }
+  }
+  if (plants?.toe2) {
+    const leg = lockToe(joints.hip, plants.toe2)
+    joints = { ...joints, knee2: leg.knee, ankle2: leg.ankle, toe2: leg.toe, heel2: leg.heel }
+  }
+  const bar = gear.find((item) => item.type === 'bar')
+  if (bar?.type === 'bar' && bar.live) {
+    joints = applySideBar(joints, bar.live.gripX, bar.live.gripY, bar.live.bend)
+  }
+  const rings = gear.find((item) => item.type === 'rings')
+  if (rings?.type === 'rings' && rings.live) {
+    joints = applySideRings(joints, rings.live, rings.live.bend)
+  } else if (rings?.type === 'rings') {
+    joints = { ...joints, hand: wrapGrip(joints.elbow, joints.wrist) }
+  }
+  return joints
+}
+
+export function resolveFrontJoints(pose: FrontPose, gear: Gear[]): FrontJoints {
+  let joints = frontJoints(pose)
+  const bar = gear.find((item) => item.type === 'bar')
+  if (bar?.type === 'bar' && bar.live) joints = applyFrontBar(joints, bar.live.gripY, bar.live.bend)
+  return joints
 }
 
 export function allPoints(pose: Pose, gaze: 'face' | 'level' | 'front'): Pt[] {
@@ -289,6 +392,7 @@ export function allPoints(pose: Pose, gaze: 'face' | 'level' | 'front'): Pt[] {
       joints.knee2,
       joints.ankle2,
       joints.toe2,
+      joints.heel2,
       joints.chest,
       joints.eye,
       joints.gazeEnd,

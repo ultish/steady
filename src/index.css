@@ -9,7 +9,7 @@
   --ink: #1b1914;
   --muted: #4e4940;
   --line: #e0d6c8;
-  --accent: #b8431f;
+  --accent: #9a3418;
   --accent-ink: #fff7f2;
   --good: #176643;
   --good-soft: #e4f2ea;
@@ -23,7 +23,7 @@
   --couch: #8a705c;
   --couch-top: #d2bba4;
   --gaze: #1f7a56;
-  --floor: #d5cbbd;
+  --floor: #b3a594;
   --shadow: 0 16px 40px rgba(70, 48, 20, 0.07);
   color-scheme: light;
 }
@@ -49,7 +49,7 @@
   --couch: #6d5848;
   --couch-top: #b19780;
   --gaze: #9ad7b8;
-  --floor: #2c332e;
+  --floor: #5c6d64;
   --shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
 }
@@ -87,11 +87,19 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-button,
-input,
-textarea {
-  font: inherit;
-  color: inherit;
+@layer base {
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
 }
 
 ::selection {

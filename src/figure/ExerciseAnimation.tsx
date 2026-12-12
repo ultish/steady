@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
 import { cx } from '../lib/cx.ts'
-import { partById, partsFor } from './clips.ts'
+import { partById, partsFor, poseInPhase } from './clips.ts'
 import { Figure } from './Figure.tsx'
 import { viewBoxFor } from './frame.ts'
-import { lerpPose, lockNeck } from './kinematics.ts'
 import type { AnimPart, Pose } from './types.ts'
 import { usePhaseClock, type Speed } from './useClock.ts'
 
@@ -37,9 +36,7 @@ export function ExerciseAnimation({ exerciseId, partId, onPart, compact = false 
   }
 
   const phase = part.phases[snap.index] ?? part.phases[0]
-  const from = part.from[snap.index] ?? part.from[0]
-  const to = part.to[snap.index] ?? part.to[0]
-  const pose = from && to ? lockNeck(lerpPose(from, to, snap.t)) : null
+  const pose = phase ? poseInPhase(part, snap.index, snap.t) : null
   const remaining = phase ? phase.seconds * (1 - snap.t) : 0
   const phaseLabel = phase ? `${phase.label}${phase.hint ? ` ${phase.hint}` : ''}` : ''
 

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { AuditFilm } from './figure/AuditFilm.tsx'
 import { DemoView } from './components/DemoView.tsx'
 import { exerciseById } from './data/routine.ts'
 import { LearnView } from './components/LearnView.tsx'
@@ -18,16 +19,18 @@ type View =
   | { name: 'progress' }
 
 export default function App() {
+  const params = new URLSearchParams(window.location.search)
+  const audit = params.get('audit')
   return (
     <StoreProvider>
-      <Shell />
+      {audit ? <AuditFilm which={audit} /> : <Shell demoId={params.get('demo')} />}
     </StoreProvider>
   )
 }
 
-function Shell() {
+function Shell({ demoId }: { demoId: string | null }) {
   const store = useStore()
-  const [view, setView] = useState<View>({ name: 'today' })
+  const [view, setView] = useState<View>(demoId ? { name: 'demo', exerciseId: demoId } : { name: 'today' })
   const focus = view.name === 'workout' || view.name === 'demo'
 
   const start = (session: SessionId, withWarmup: boolean) => {

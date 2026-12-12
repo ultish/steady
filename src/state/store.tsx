@@ -40,7 +40,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
-      const dark = state.settings.theme === 'dark' || (state.settings.theme === 'system' && media.matches)
+      const query = new URLSearchParams(window.location.search).get('theme')
+      const theme = query === 'dark' || query === 'light' || query === 'system' ? query : state.settings.theme
+      const dark = theme === 'dark' || (theme === 'system' && media.matches)
       root.classList.toggle('dark', dark)
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#101311' : '#f3efe6')
     }

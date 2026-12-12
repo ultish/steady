@@ -42,6 +42,12 @@ export type FrontPose = {
   kneeR: number
   ringRoll: number
   handBend: number
+  /** Wrist targets for moves whose hands travel, such as the ring fly. */
+  gripLX?: number
+  gripLY?: number
+  gripRX?: number
+  gripRY?: number
+  gripBend?: number
 }
 
 export type Pose = SidePose | FrontPose
@@ -56,7 +62,14 @@ export type Gear =
       grip?: 'over' | 'under'
       live?: { gripX: number; gripY: number; bend: number }
     }
-  | { type: 'rings'; anchorY: number; anchorNear: number; anchorFar: number }
+  | {
+      type: 'rings'
+      anchorY: number
+      anchorNear: number
+      anchorFar: number
+      /** Fixed grips. Arms are re-solved every frame so the hands stay on the rings. */
+      live?: { x: number; y: number; x2: number; y2: number; bend: number }
+    }
   | { type: 'rings-front'; anchorY: number; left: number; right: number }
   | { type: 'kettlebell'; hand: 'near' | 'far' | 'goblet'; size?: number; tag?: string }
   | { type: 'dumbbell'; hand: 'near' | 'far' | 'both'; size?: number; tag?: string }
@@ -73,7 +86,9 @@ export type PhaseDef = {
 
 export type Gaze = 'face' | 'level' | 'front'
 
-export type Plant = { x: number; y: number; bend: number }
+export type Plant = { x: number; y: number; bend: number; foot?: number }
+
+export type ToePlant = { x: number; y: number }
 
 export type AnimPart = {
   id: string
@@ -82,10 +97,12 @@ export type AnimPart = {
   from: Pose[]
   to: Pose[]
   gear: Gear[]
-  plants?: { near?: Plant; far?: Plant }
+  plants?: { near?: Plant; far?: Plant; toe?: ToePlant; toe2?: ToePlant }
   gaze: Gaze
   sway: number
   caption: string
+  /** Exact pose for this phase. Used instead of blending the endpoint poses. */
+  sample?: (phase: number, t: number) => Pose
 }
 
 export const L = {
