@@ -1,17 +1,31 @@
-import { lerpPose, lockNeck, sideJoints } from './kinematics.ts'
+import { lerpPose, lockNeck } from './kinematics.ts'
 import {
+  BAR,
+  BAR_GRIP,
+  BAR_GRIP_FAR,
   CALF_POST,
+  CURL_ANCHOR,
+  CURL_ANCHOR_FAR,
+  CURL_GRIP,
+  CURL_GRIP_FAR,
+  ER_ELBOW,
+  FLY_ANCHOR_L,
+  FLY_ANCHOR_R,
+  FP_ANCHOR,
+  FP_ANCHOR_FAR,
+  FP_GRIP,
+  FP_GRIP_FAR,
   GROUND_Y,
-  HANG_BAR,
-  PULL_BAR,
+  PUSH_ANCHOR,
+  PUSH_ANCHOR_FAR,
   PUSH_GRIP,
   PUSH_GRIP_FAR,
   PUSH_TOE,
   PUSH_TOE_FAR,
+  ROW_ANCHOR,
+  ROW_ANCHOR_FAR,
   ROW_GRIP,
   ROW_GRIP_FAR,
-  ROW_TOE,
-  ROW_TOE_FAR,
   SEAT,
   SPLIT_COUCH,
   calfPose,
@@ -31,7 +45,7 @@ import {
   squatPose,
   wristPose,
 } from './poses.ts'
-import type { AnimPart, Gaze, Gear, PhaseDef, Pose, SidePose } from './types.ts'
+import type { AnimPart, Gaze, Gear, PhaseDef, Pose } from './types.ts'
 
 const LOWER: PhaseDef = { key: 'lower', label: 'Lower', seconds: 3, hint: '3s' }
 const PAUSE: PhaseDef = { key: 'pause', label: 'Pause', seconds: 1, hint: '1s' }
@@ -67,50 +81,53 @@ function tempo(
   }
 }
 
-function movingRings(start: SidePose, end: SidePose, anchorY: number): Gear {
-  const a = sideJoints(start, 'face')
-  const b = sideJoints(end, 'face')
-  return {
-    type: 'rings',
-    anchorY,
-    anchorNear: (a.wrist.x + b.wrist.x) / 2,
-    anchorFar: (a.wrist2.x + b.wrist2.x) / 2,
-  }
-}
-
 const pushRings: Gear = {
   type: 'rings',
-  anchorY: 24,
-  anchorNear: PUSH_GRIP.x,
-  anchorFar: PUSH_GRIP_FAR.x,
+  anchorY: PUSH_ANCHOR.y,
+  anchorNear: PUSH_ANCHOR.x,
+  anchorFar: PUSH_ANCHOR_FAR.x,
   live: { x: PUSH_GRIP.x, y: PUSH_GRIP.y, x2: PUSH_GRIP_FAR.x, y2: PUSH_GRIP_FAR.y, bend: 1 },
 }
 
 const rowRings: Gear = {
   type: 'rings',
-  anchorY: 18,
-  anchorNear: ROW_GRIP.x,
-  anchorFar: ROW_GRIP_FAR.x,
-  live: { x: ROW_GRIP.x, y: ROW_GRIP.y, x2: ROW_GRIP_FAR.x, y2: ROW_GRIP_FAR.y, bend: -1 },
+  anchorY: ROW_ANCHOR.y,
+  anchorNear: ROW_ANCHOR.x,
+  anchorFar: ROW_ANCHOR_FAR.x,
+  live: { x: ROW_GRIP.x, y: ROW_GRIP.y, x2: ROW_GRIP_FAR.x, y2: ROW_GRIP_FAR.y, bend: 1 },
 }
 
-const hangBar: Gear = {
-  type: 'bar',
-  x1: HANG_BAR.x1,
-  x2: HANG_BAR.x2,
-  y: HANG_BAR.y,
-  grip: 'over',
-  live: { gripX: 230, gripY: HANG_BAR.gripY, bend: 1 },
+const curlRings: Gear = {
+  type: 'rings',
+  anchorY: CURL_ANCHOR.y,
+  anchorNear: CURL_ANCHOR.x,
+  anchorFar: CURL_ANCHOR_FAR.x,
+  live: { x: CURL_GRIP.x, y: CURL_GRIP.y, x2: CURL_GRIP_FAR.x, y2: CURL_GRIP_FAR.y, bend: 1 },
 }
 
-function pullBar(grip: 'over' | 'under', bend: number): Gear {
+const faceRings: Gear = {
+  type: 'rings',
+  anchorY: FP_ANCHOR.y,
+  anchorNear: FP_ANCHOR.x,
+  anchorFar: FP_ANCHOR_FAR.x,
+  live: { x: FP_GRIP.x, y: FP_GRIP.y, x2: FP_GRIP_FAR.x, y2: FP_GRIP_FAR.y, bend: -1 },
+}
+
+function sideBar(grip: 'over' | 'under', bend: number): Gear {
   return {
     type: 'bar',
-    x1: PULL_BAR.x1,
-    x2: PULL_BAR.x2,
-    y: PULL_BAR.y,
+    x1: BAR.x - 28,
+    x2: BAR.x + 34,
+    y: BAR.y,
     grip,
-    live: { gripX: PULL_BAR.gripX, gripY: PULL_BAR.gripY, bend },
+    side: { x: BAR.x, y: BAR.y },
+    live: {
+      gripX: BAR_GRIP.x,
+      gripY: BAR_GRIP.y,
+      gripX2: BAR_GRIP_FAR.x,
+      gripY2: BAR_GRIP_FAR.y,
+      bend,
+    },
   }
 }
 
@@ -126,9 +143,9 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [hangPose(0.35), hangPose(0), hangPose(0)],
       to: [hangPose(0), hangPose(0), hangPose(0)],
-      gear: [hangBar],
-      gaze: 'front',
-      sway: 6,
+      gear: [floor, sideBar('over', 1)],
+      gaze: 'level',
+      sway: 4,
       caption: 'Gaze stays level. Shoulders relax away from the ears.',
       sample: (phase, t) => hangPose(phase === 0 ? 0.35 * (1 - t) : 0),
     },
@@ -144,9 +161,9 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [hangPose(0), hangPose(0), hangPose(1)],
       to: [hangPose(0), hangPose(1), hangPose(0)],
-      gear: [hangBar],
-      gaze: 'front',
-      sway: 2,
+      gear: [floor, sideBar('over', 1)],
+      gaze: 'level',
+      sway: 1,
       caption: 'Elbows stay straight. The body rises as the shoulder blades drop.',
       sample: (phase, t) => hangPose(phase === 0 ? 0 : phase === 1 ? t : 1 - t),
     },
@@ -197,7 +214,7 @@ const CLIPS: Record<string, AnimPart[]> = {
       'main',
       'Chin-up',
       (depth) => pullPose(1 - depth, 'chin'),
-      [pullBar('under', 1)],
+      [floor, sideBar('under', 1)],
       'level',
       'Palms face you. Stop with the head still under the bar.',
     ),
@@ -223,10 +240,10 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [facePullPose(0), facePullPose(1), facePullPose(1)],
       to: [facePullPose(1), facePullPose(1), facePullPose(0)],
-      gear: [floor, movingRings(facePullPose(0), facePullPose(1), 36)],
+      gear: [floor, faceRings],
       gaze: 'face',
       sway: 0,
-      caption: 'Elbows high, hands toward the forehead. Chin does not tilt up.',
+      caption: 'Elbows travel back to ear height. Hands finish beside the forehead.',
       sample: (phase, t) => facePullPose(depthOf(phase, t)),
     },
   ],
@@ -235,9 +252,9 @@ const CLIPS: Record<string, AnimPart[]> = {
       'main',
       'Ring curl',
       (depth) => curlPose(1 - depth),
-      [floor, movingRings(curlPose(0), curlPose(1), 28)],
+      [floor, curlRings],
       'level',
-      'Elbows stay high. Only the elbow bends.',
+      'Elbows stay high while the body pivots up toward the rings.',
     ),
   ],
   'calf-raise': [
@@ -262,7 +279,6 @@ const CLIPS: Record<string, AnimPart[]> = {
       from: [rowPose(0), rowPose(1), rowPose(1)],
       to: [rowPose(1), rowPose(1), rowPose(0)],
       gear: [floor, rowRings],
-      plants: { toe: ROW_TOE, toe2: ROW_TOE_FAR },
       gaze: 'face',
       sway: 0,
       caption: 'Pause at the ribs. Neck stays with the chest — don’t look up.',
@@ -284,9 +300,9 @@ const CLIPS: Record<string, AnimPart[]> = {
       'main',
       'Ring fly',
       flyPose,
-      [floor, { type: 'rings-front', anchorY: 42, left: 130, right: 330 }],
+      [floor, { type: 'rings-front', anchorY: FLY_ANCHOR_L.y, left: FLY_ANCHOR_L.x, right: FLY_ANCHOR_R.x }],
       'front',
-      'Waist-height rings, a soft elbow, and a slow open.',
+      'Shoulder-width anchors. Arms stay long as the rings open to the sides.',
     ),
   ],
   'goblet-squat': [
@@ -304,9 +320,9 @@ const CLIPS: Record<string, AnimPart[]> = {
       'main',
       'Pull-up',
       (depth) => pullPose(1 - depth, 'pull'),
-      [pullBar('over', -1)],
+      [floor, sideBar('over', -1)],
       'level',
-      'Palms away. Stop before the chin reaches past the bar.',
+      'Palms away. Elbows travel slightly back. Stop with the head under the bar.',
     ),
     {
       id: 'negative',
@@ -318,7 +334,7 @@ const CLIPS: Record<string, AnimPart[]> = {
       ],
       from: [pullPose(0, 'pull'), pullPose(1, 'pull'), pullPose(0, 'pull')],
       to: [pullPose(1, 'pull'), pullPose(0, 'pull'), pullPose(0, 'pull')],
-      gear: [pullBar('over', -1)],
+      gear: [floor, sideBar('over', -1)],
       gaze: 'level',
       sway: 0,
       caption: 'Step or jump to the top, then lower for 5 controlled seconds.',
@@ -330,7 +346,12 @@ const CLIPS: Record<string, AnimPart[]> = {
       'rotate',
       'External rotation',
       (depth) => erPose(1 - depth),
-      [{ type: 'floor', y: GROUND_Y }, { type: 'pillow' }, { type: 'dumbbell', hand: 'near', size: 0.7, tag: '2 kg' }],
+      [
+        { type: 'floor', y: GROUND_Y },
+        { type: 'pillow' },
+        { type: 'dumbbell', hand: 'near', size: 0.7, tag: '2 kg' },
+        { type: 'arc', x: ER_ELBOW.x, y: ER_ELBOW.y, r: 30, from: 108, to: 4 },
+      ],
       'face',
       'Elbow stays pinned. Head rests in line with the spine.',
     ),

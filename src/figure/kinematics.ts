@@ -241,9 +241,30 @@ export function frontJoints(pose: FrontPose): FrontJoints {
   }
 }
 
-/** Fingers curl back over a bar or the bottom of a ring instead of stabbing through it. */
-function wrapGrip(elbow: Pt, wrist: Pt): Pt {
-  return tip(wrist.x, wrist.y, ang(elbow.x, elbow.y, wrist.x, wrist.y) - 145, 10)
+export const RING_RX = 9.5
+export const RING_RY = 13
+
+/**
+ * A ring hangs on the strap. The hoop center and the strap attachment sit on the
+ * line from the hand toward the anchor, so strap length stays constant when the
+ * hand moves on a circle around that anchor.
+ */
+export function ringHang(grip: Pt, anchor: Pt): { center: Pt; top: Pt; tilt: number } {
+  const dx = anchor.x - grip.x
+  const dy = anchor.y - grip.y
+  const len = Math.hypot(dx, dy) || 1
+  const ux = dx / len
+  const uy = dy / len
+  const center = { x: grip.x + ux * (RING_RY - 1), y: grip.y + uy * (RING_RY - 1) }
+  const top = { x: grip.x + ux * (RING_RY * 2 - 1), y: grip.y + uy * (RING_RY * 2 - 1) }
+  return { center, top, tilt: ang(center.x, center.y, anchor.x, anchor.y) }
+}
+
+/** Fingers curl around a bar or the bottom of a ring instead of stabbing through it. */
+function wrapGrip(elbow: Pt, wrist: Pt, style: 'over' | 'under'): Pt {
+  const forearm = ang(elbow.x, elbow.y, wrist.x, wrist.y)
+  const hook = style === 'under' ? 135 : -145
+  return tip(wrist.x, wrist.y, forearm + hook, 11)
 }
 
 export function applySideBar(
@@ -251,17 +272,20 @@ export function applySideBar(
   gripX: number,
   gripY: number,
   bend: number,
+  gripX2 = gripX - 6,
+  gripY2 = gripY + 1,
+  style: 'over' | 'under' = 'over',
 ): SideJoints {
   const near = ik(joints.shoulder.x, joints.shoulder.y, gripX, gripY, L.uarm, L.farm, bend)
-  const far = ik(joints.shoulder.x, joints.shoulder.y, gripX - 16, gripY + 1, L.uarm, L.farm, bend)
+  const far = ik(joints.shoulder.x, joints.shoulder.y, gripX2, gripY2, L.uarm, L.farm, bend)
   return {
     ...joints,
     elbow: near.joint,
     wrist: near.end,
-    hand: wrapGrip(near.joint, near.end),
+    hand: wrapGrip(near.joint, near.end, style),
     elbow2: far.joint,
     wrist2: far.end,
-    hand2: far.end,
+    hand2: wrapGrip(far.joint, far.end, style),
   }
 }
 
@@ -290,10 +314,10 @@ export function applySideRings(
     ...joints,
     elbow: near.joint,
     wrist: near.end,
-    hand: wrapGrip(near.joint, near.end),
+    hand: wrapGrip(near.joint, near.end, 'over'),
     elbow2: far.joint,
     wrist2: far.end,
-    hand2: far.end,
+    hand2: wrapGrip(far.joint, far.end, 'over'),
   }
 }
 
@@ -354,13 +378,21 @@ export function resolveSideJoints(
   }
   const bar = gear.find((item) => item.type === 'bar')
   if (bar?.type === 'bar' && bar.live) {
-    joints = applySideBar(joints, bar.live.gripX, bar.live.gripY, bar.live.bend)
+    joints = applySideBar(
+      joints,
+      bar.live.gripX,
+      bar.live.gripY,
+      bar.live.bend,
+      bar.live.gripX2,
+      bar.live.gripY2,
+      bar.grip ?? 'over',
+    )
   }
   const rings = gear.find((item) => item.type === 'rings')
   if (rings?.type === 'rings' && rings.live) {
     joints = applySideRings(joints, rings.live, rings.live.bend)
   } else if (rings?.type === 'rings') {
-    joints = { ...joints, hand: wrapGrip(joints.elbow, joints.wrist) }
+    joints = { ...joints, hand: wrapGrip(joints.elbow, joints.wrist, 'over'), hand2: wrapGrip(joints.elbow2, joints.wrist2, 'over') }
   }
   return joints
 }

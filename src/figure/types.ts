@@ -60,7 +60,9 @@ export type Gear =
       x2: number
       y: number
       grip?: 'over' | 'under'
-      live?: { gripX: number; gripY: number; bend: number }
+      /** Side view: the bar runs into the page, so this is the end-cap at the grip. */
+      side?: { x: number; y: number }
+      live?: { gripX: number; gripY: number; gripX2?: number; gripY2?: number; bend: number }
     }
   | {
       type: 'rings'
@@ -76,6 +78,7 @@ export type Gear =
   | { type: 'couch'; x: number; y: number; w: number; h: number }
   | { type: 'post'; x: number; y: number; h: number }
   | { type: 'pillow' }
+  | { type: 'arc'; x: number; y: number; r: number; from: number; to: number }
 
 export type PhaseDef = {
   key: string

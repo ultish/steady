@@ -1,4 +1,4 @@
-import { resolveFrontJoints, resolveSideJoints, type FrontJoints } from './kinematics.ts'
+import { resolveFrontJoints, resolveSideJoints, ringHang, RING_RX, RING_RY, type FrontJoints } from './kinematics.ts'
 import { L, type FrontPose, type Gear, type Plant, type Pose, type Pt, type SidePose, type ToePlant } from './types.ts'
 
 type Props = {
@@ -84,27 +84,63 @@ function SidePlate({ at, size = 1, tag }: { at: Pt; size?: number; tag?: string 
 }
 
 function Ring({ grip, roll, anchor }: { grip: Pt; roll: number; anchor: Pt }) {
-  const rx = 9.5
-  const ry = 13
-  const theta = (roll * Math.PI) / 180
-  const cx = grip.x + Math.sin(theta) * ry
-  const cy = grip.y - Math.cos(theta) * ry + 1.4
-  const top = { x: cx + Math.sin(theta) * ry, y: cy - Math.cos(theta) * ry }
+  const { center, top, tilt } = ringHang(grip, anchor)
   return (
     <g>
       <line x1={anchor.x} y1={anchor.y} x2={top.x} y2={top.y} stroke="var(--gear-deep)" strokeWidth={2.2} />
       <ellipse
-        cx={cx}
-        cy={cy}
-        rx={rx}
-        ry={ry}
+        cx={center.x}
+        cy={center.y}
+        rx={RING_RX}
+        ry={RING_RY}
         fill="none"
         stroke="var(--gear)"
         strokeWidth={3.3}
-        transform={`rotate(${roll} ${cx} ${cy})`}
+        transform={`rotate(${tilt + roll} ${center.x} ${center.y})`}
       />
     </g>
   )
+}
+
+function SideBarFrame({ x, y }: { x: number; y: number }) {
+  const post = x + 36
+  return (
+    <g>
+      <line x1={post} y1={y - 78} x2={post} y2={y + 4} stroke="var(--fig-far)" strokeWidth={7} strokeLinecap="round" />
+      <line x1={post - 2} y1={y} x2={x + 9} y2={y} stroke="var(--gear-deep)" strokeWidth={6} strokeLinecap="round" />
+      <circle cx={post} cy={y - 78} r={4} fill="var(--fig-far)" />
+    </g>
+  )
+}
+
+function SideBarCap({ x, y }: { x: number; y: number }) {
+  return (
+    <g>
+      <circle cx={x} cy={y} r={9} fill="var(--gear)" stroke="var(--gear-deep)" strokeWidth={2.4} />
+      <circle cx={x} cy={y} r={3.2} fill="var(--gear-deep)" />
+    </g>
+  )
+}
+
+function swingArc(x: number, y: number, r: number, fromDeg: number, toDeg: number) {
+  const polar = (deg: number) => {
+    const a = (deg * Math.PI) / 180
+    return { x: x + Math.sin(a) * r, y: y - Math.cos(a) * r }
+  }
+  const start = polar(fromDeg)
+  const end = polar(toDeg)
+  let delta = toDeg - fromDeg
+  while (delta <= -180) delta += 360
+  while (delta > 180) delta -= 360
+  const large = Math.abs(delta) > 180 ? 1 : 0
+  const sweep = delta > 0 ? 1 : 0
+  const tipA = (toDeg * Math.PI) / 180
+  const arrow = polar(toDeg)
+  const back = {
+    x: arrow.x - Math.sin(tipA) * 7 + Math.cos(tipA) * 4,
+    y: arrow.y + Math.cos(tipA) * 7 + Math.sin(tipA) * 4,
+  }
+  return { d: `M ${start.x} ${start.y} A ${r} ${r} 0 ${large} ${sweep} ${end.x} ${end.y}`, arrow, back }
 }
 
 function SideBody({
@@ -163,6 +199,7 @@ function SideBody({
         }
         return null
       })}
+      {bar?.type === 'bar' && bar.side ? <SideBarFrame x={bar.side.x} y={bar.side.y} /> : null}
       {rings?.type === 'rings' ? (
         <g opacity={0.9}>
           <Ring grip={joints.wrist2} roll={pose.ringRoll * 0.45} anchor={{ x: rings.anchorFar, y: rings.anchorY }} />
@@ -173,8 +210,14 @@ function SideBody({
       {bone(joints.heel2, joints.toe2, 7, 'var(--fig-far)')}
       {bone(joints.shoulder, joints.elbow2, 8, 'var(--fig-far)')}
       {bone(joints.elbow2, joints.wrist2, 6.5, 'var(--fig-far)')}
+      {bar?.type === 'bar' || rings?.type === 'rings' ? bone(joints.wrist2, joints.hand2, 5, 'var(--fig-far)') : null}
       {bone(joints.hip, joints.shoulder, 18, 'var(--fig)')}
       {bone(joints.shoulder, joints.head, 8, 'var(--fig)')}
+      {bone(joints.hip, joints.knee, 14, 'var(--fig)')}
+      {bone(joints.knee, joints.ankle, 10, 'var(--fig)')}
+      {bone(joints.heel, joints.toe, 8, 'var(--fig)')}
+      {bone(joints.shoulder, joints.elbow, 10, 'var(--fig)')}
+      {bone(joints.elbow, joints.wrist, 7.5, 'var(--fig)')}
       <circle cx={joints.head.x} cy={joints.head.y} r={L.head} fill="var(--fig)" />
       <circle
         cx={joints.head.x - joints.face.x * 9}
@@ -182,21 +225,10 @@ function SideBody({
         r={4.2}
         fill="var(--fig)"
       />
-      {bone(joints.hip, joints.knee, 14, 'var(--fig)')}
-      {bone(joints.knee, joints.ankle, 10, 'var(--fig)')}
-      {bone(joints.heel, joints.toe, 8, 'var(--fig)')}
       {rings?.type === 'rings' ? (
         <Ring grip={joints.wrist} roll={pose.ringRoll} anchor={{ x: rings.anchorNear, y: rings.anchorY }} />
       ) : null}
-      {bar?.type === 'bar' ? (
-        <g>
-          <line x1={bar.x1} y1={bar.y + 4} x2={bar.x1} y2={bar.y + 86} stroke="var(--fig-far)" strokeWidth={5} strokeLinecap="round" />
-          <line x1={bar.x2} y1={bar.y + 4} x2={bar.x2} y2={bar.y + 86} stroke="var(--fig-far)" strokeWidth={5} strokeLinecap="round" />
-          <rect x={bar.x1} y={bar.y} width={bar.x2 - bar.x1} height={9} rx={4.5} fill="var(--gear-deep)" />
-        </g>
-      ) : null}
-      {bone(joints.shoulder, joints.elbow, 10, 'var(--fig)')}
-      {bone(joints.elbow, joints.wrist, 7.5, 'var(--fig)')}
+      {bar?.type === 'bar' && bar.side ? <SideBarCap x={bar.side.x} y={bar.side.y} /> : null}
       {bone(joints.wrist, joints.hand, 6, 'var(--fig)')}
       <circle cx={joints.eye.x} cy={joints.eye.y} r={2.5} fill="var(--joint)" />
       <circle cx={joints.eye.x + joints.face.x} cy={joints.eye.y + joints.face.y} r={1.15} fill="var(--fig)" />
@@ -211,6 +243,15 @@ function SideBody({
         opacity={0.75}
       />
       {gear.map((item, index) => {
+        if (item.type === 'arc') {
+          const arc = swingArc(item.x, item.y, item.r, item.from, item.to)
+          return (
+            <g key={index} opacity={0.8}>
+              <path d={arc.d} fill="none" stroke="var(--gaze)" strokeWidth={1.6} strokeLinecap="round" />
+              <line x1={arc.back.x} y1={arc.back.y} x2={arc.arrow.x} y2={arc.arrow.y} stroke="var(--gaze)" strokeWidth={1.6} strokeLinecap="round" />
+            </g>
+          )
+        }
         if (item.type === 'kettlebell') {
           const at = item.hand === 'far' ? joints.wrist2 : joints.hand
           return <Kettlebell key={index} at={at} size={item.size} tag={item.tag} />
@@ -282,18 +323,18 @@ function FrontBody({ pose, gear }: { pose: FrontPose; gear: Gear[] }) {
       <circle cx={joints.head.x - 5} cy={joints.head.y - 1} r={1.7} fill="var(--joint)" />
       <circle cx={joints.head.x + 5} cy={joints.head.y - 1} r={1.7} fill="var(--joint)" />
       <line
-        x1={joints.head.x - 18}
+        x1={joints.head.x - 11}
         y1={joints.head.y - 1}
-        x2={joints.head.x - 8}
+        x2={joints.head.x - 7}
         y2={joints.head.y - 1}
         stroke="var(--gaze)"
         strokeWidth={1.6}
         strokeLinecap="round"
       />
       <line
-        x1={joints.head.x + 8}
+        x1={joints.head.x + 7}
         y1={joints.head.y - 1}
-        x2={joints.head.x + 18}
+        x2={joints.head.x + 11}
         y2={joints.head.y - 1}
         stroke="var(--gaze)"
         strokeWidth={1.6}

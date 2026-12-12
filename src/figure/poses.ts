@@ -1,4 +1,4 @@
-import { ang, ik, tip, frontLegDrop } from './kinematics.ts'
+import { ang, faceVector, ik, tip, frontLegDrop } from './kinematics.ts'
 import { L, TUCK, type FrontPose, type SidePose } from './types.ts'
 
 const GROUND = 318
@@ -68,21 +68,6 @@ function legs(hipX: number, hipY: number, ankleX: number, ankleX2: number) {
   return { near, far }
 }
 
-function kneeCross(hipX: number, hipY: number, joint: { x: number; y: number }, end: { x: number; y: number }) {
-  return (joint.x - hipX) * (end.y - joint.y) - (joint.y - hipY) * (end.x - joint.x)
-}
-
-/** Pick the bend that keeps the knee from folding backward. */
-function safeLeg(hipX: number, hipY: number, tx: number, ty: number) {
-  const neg = ik(hipX, hipY, tx, ty, L.thigh, L.shin, -1)
-  const pos = ik(hipX, hipY, tx, ty, L.thigh, L.shin, 1)
-  const cn = kneeCross(hipX, hipY, neg.joint, neg.end)
-  const cp = kneeCross(hipX, hipY, pos.joint, pos.end)
-  if (cn >= -30 && cp < -30) return neg
-  if (cp >= -30 && cn < -30) return pos
-  return cn >= cp ? neg : pos
-}
-
 export function squatPose(depth: number): SidePose {
   const ankleX = 250
   const hipX = 234 - depth * 14
@@ -145,6 +130,10 @@ const pushTopBody = plank(PUSH_ANKLE.x, PUSH_ANKLE.y, PUSH_TOP)
 /** Wrist grip. The ring is drawn so its bottom sits in this hand. */
 export const PUSH_GRIP = { x: pushTopBody.shoulder.x + 3, y: pushTopBody.shoulder.y + 78 }
 export const PUSH_GRIP_FAR = { x: PUSH_GRIP.x - 18, y: PUSH_GRIP.y - 3 }
+const PUSH_STRAP = 96
+const pushTopY = (gripY: number) => gripY - (13 * 2 - 1)
+export const PUSH_ANCHOR = { x: PUSH_GRIP.x, y: pushTopY(PUSH_GRIP.y) - PUSH_STRAP }
+export const PUSH_ANCHOR_FAR = { x: PUSH_GRIP_FAR.x, y: pushTopY(PUSH_GRIP_FAR.y) - PUSH_STRAP }
 export const PUSH_TOE = { x: PUSH_ANKLE.x - 16, y: GROUND }
 export const PUSH_TOE_FAR = { x: PUSH_TOE.x - 12, y: GROUND }
 
@@ -173,19 +162,34 @@ export function pushupPose(depth: number): SidePose {
   })
 }
 
-export const PULL_BAR = { x1: 78, x2: 390, y: 36, gripX: 230, gripY: 48 }
+/** End-on pull-up bar. The shaft runs into the page; both hands share this cap. */
+export const BAR = { x: 228, y: 46, r: 8 }
+export const BAR_GRIP = { x: BAR.x, y: BAR.y + BAR.r - 1.5 }
+export const BAR_GRIP_FAR = { x: BAR.x - 6, y: BAR.y + BAR.r - 0.5 }
+
+function hangShoulder(lift: number, style: 'hang' | 'chin' | 'pull') {
+  const rise = style === 'hang' ? lift * 6 : lift * 24
+  const back = style === 'chin' ? lift * 8 : 0
+  return { x: BAR_GRIP.x - back, y: BAR_GRIP.y + 79.2 - rise }
+}
+
+/** Side-view hang. `lift` 0 is a dead hang; 1 is a small scapular rise with straight arms. */
+export function hangSidePose(lift: number): SidePose {
+  return barPose(hangShoulder(lift, 'hang'), 0, 1, lift)
+}
 
 export function pullPose(height: number, style: 'chin' | 'pull'): SidePose {
-  const { gripX, gripY } = PULL_BAR
-  const torso = 1
-  const shoulderY = 124 - height * 22
-  const shoulder = { x: gripX - (style === 'chin' ? 2 : 8), y: shoulderY }
-  const hip = tip(shoulder.x, shoulder.y, torso + 180, L.torso)
   const bend = style === 'chin' ? 1 : -1
-  const near = ik(shoulder.x, shoulder.y, gripX, gripY, L.uarm, L.farm, bend)
-  const far = ik(shoulder.x - 8, shoulder.y + 1, gripX - 18, gripY, L.uarm, L.farm, bend)
-  const thigh = 170 - height * 12
-  const shin = 186 + height * 18
+  const torso = style === 'chin' ? -5 * height : 4 * height
+  return barPose(hangShoulder(height, style), torso, bend, height)
+}
+
+function barPose(shoulder: { x: number; y: number }, torso: number, bend: number, height: number): SidePose {
+  const hip = tip(shoulder.x, shoulder.y, torso + 180, L.torso)
+  const near = ik(shoulder.x, shoulder.y, BAR_GRIP.x, BAR_GRIP.y, L.uarm, L.farm, bend)
+  const far = ik(shoulder.x, shoulder.y, BAR_GRIP_FAR.x, BAR_GRIP_FAR.y, L.uarm, L.farm, bend)
+  const thigh = 172 - height * 8
+  const shin = 188 + height * 10
   return side({
     hipX: hip.x,
     hipY: hip.y,
@@ -196,10 +200,10 @@ export function pullPose(height: number, style: 'chin' | 'pull'): SidePose {
     farm2: far.a2,
     thigh,
     shin,
-    foot: 64 - height * 10,
-    thigh2: thigh + 8,
-    shin2: shin - 6,
-    foot2: 70 - height * 8,
+    foot: 68 - height * 8,
+    thigh2: thigh + 6,
+    shin2: shin - 4,
+    foot2: 74 - height * 6,
   })
 }
 
@@ -214,17 +218,14 @@ export function splitPose(depth: number): SidePose {
   const torso = 7 + depth * 9
   const lead = ik(hipX, hipY, front.x, front.y, L.thigh, L.shin, KNEE_FORWARD)
   const back = ik(hipX, hipY, rear.x, rear.y, L.thigh, L.shin, KNEE_FORWARD)
-  const shoulder = tip(hipX, hipY, torso, L.torso)
-  const near = ik(shoulder.x, shoulder.y, hipX + 12, hipY + 8, L.uarm, L.farm, 1)
-  const far = ik(shoulder.x, shoulder.y, hipX - 2, hipY + 6, L.uarm, L.farm, -1)
   return side({
     hipX,
     hipY,
     torso,
-    uarm: near.a1,
-    farm: near.a2,
-    uarm2: far.a1,
-    farm2: far.a2,
+    uarm: 176,
+    farm: 182,
+    uarm2: 188,
+    farm2: 194,
     thigh: lead.a1,
     shin: lead.a2,
     foot: 90,
@@ -234,25 +235,26 @@ export function splitPose(depth: number): SidePose {
   })
 }
 
-export function facePullPose(depth: number): SidePose {
-  const hipX = 168 + depth * 10
-  const hipY = GROUND - 103
-  const torso = -22 + depth * 3
-  const shoulder = tip(hipX, hipY, torso, L.torso)
-  const head = tip(shoulder.x, shoulder.y, torso + TUCK, 24)
-  const extended = { x: shoulder.x + 72, y: shoulder.y - 2 }
-  const forehead = { x: head.x + 24, y: head.y + 8 }
-  const hand = {
-    x: extended.x + (forehead.x - extended.x) * depth,
-    y: extended.y + (forehead.y - extended.y) * depth,
-  }
-  const near = ik(shoulder.x, shoulder.y, hand.x, hand.y, L.uarm, L.farm, -1)
-  const far = ik(shoulder.x, shoulder.y, hand.x - 12, hand.y - 8, L.uarm, L.farm, -1)
-  const lead = ik(hipX, hipY, hipX + 36, GROUND, L.thigh, L.shin, KNEE_FORWARD)
-  const back = ik(hipX, hipY, hipX - 8, GROUND, L.thigh, L.shin, KNEE_FORWARD)
+/** Straight body leaning back around a planted heel. Lean is degrees back from vertical. */
+function leanBody(heelX: number, lean: number) {
+  const torso = -lean
+  const ankle = { x: heelX + 8, y: GROUND }
+  const hip = tip(ankle.x, ankle.y, torso, L.thigh + L.shin - 1.2)
+  const shoulder = tip(hip.x, hip.y, torso, L.torso)
+  const head = tip(shoulder.x, shoulder.y, torso + TUCK, L.neck + L.head * 0.72)
+  return { torso, ankle, hip, shoulder, head }
+}
+
+function leanPose(heelX: number, lean: number, grip: { x: number; y: number }, bend: number): SidePose {
+  const { torso, hip, shoulder } = leanBody(heelX, lean)
+  const farGrip = { x: grip.x - 9, y: grip.y - 3 }
+  const near = ik(shoulder.x, shoulder.y, grip.x, grip.y, L.uarm, L.farm, bend)
+  const far = ik(shoulder.x, shoulder.y, farGrip.x, farGrip.y, L.uarm, L.farm, bend)
+  const lead = ik(hip.x, hip.y, heelX + 8, GROUND, L.thigh, L.shin, KNEE_FORWARD)
+  const back = ik(hip.x, hip.y, heelX + 1, GROUND, L.thigh, L.shin, KNEE_FORWARD)
   return side({
-    hipX,
-    hipY,
+    hipX: hip.x,
+    hipY: hip.y,
     torso,
     uarm: near.a1,
     farm: near.a2,
@@ -267,30 +269,36 @@ export function facePullPose(depth: number): SidePose {
   })
 }
 
+const FP_HEEL = 268
+const FP_END = leanBody(FP_HEEL, 20)
+const fpFace = faceVector(FP_END.torso + TUCK)
+export const FP_GRIP = { x: FP_END.head.x + fpFace.x * 18, y: FP_END.head.y - 4 }
+export const FP_GRIP_FAR = { x: FP_GRIP.x - 9, y: FP_GRIP.y - 3 }
+const FP_START = leanBody(FP_HEEL, 36)
+const fpArm = ang(FP_START.shoulder.x, FP_START.shoulder.y, FP_GRIP.x, FP_GRIP.y)
+export const FP_ANCHOR = tip(FP_GRIP.x, FP_GRIP.y, fpArm, 72)
+export const FP_ANCHOR_FAR = { x: FP_ANCHOR.x - 9, y: FP_ANCHOR.y }
+
+/** Elbows travel back to ear height. The rings stay on a fixed strap. */
+export function facePullPose(depth: number): SidePose {
+  const lean = 36 + (20 - 36) * depth
+  return leanPose(FP_HEEL, lean, FP_GRIP, -1)
+}
+
+const CURL_HEEL = 300
+const CURL_END = leanBody(CURL_HEEL, 14)
+const curlFace = faceVector(CURL_END.torso + TUCK)
+export const CURL_GRIP = { x: CURL_END.head.x + curlFace.x * 26, y: CURL_END.head.y - 8 }
+export const CURL_GRIP_FAR = { x: CURL_GRIP.x - 9, y: CURL_GRIP.y - 3 }
+const CURL_START = leanBody(CURL_HEEL, 28)
+const curlArm = ang(CURL_START.shoulder.x, CURL_START.shoulder.y, CURL_GRIP.x, CURL_GRIP.y)
+export const CURL_ANCHOR = tip(CURL_GRIP.x, CURL_GRIP.y, curlArm, 74)
+export const CURL_ANCHOR_FAR = { x: CURL_ANCHOR.x - 9, y: CURL_ANCHOR.y }
+
+/** Body pivots up toward rings that do not move. Elbows stay forward and high. */
 export function curlPose(depth: number): SidePose {
-  const hipX = 176 + depth * 6
-  const hipY = GROUND - 102
-  const torso = -32
-  const elbowAng = 48
-  const farm = 34 - depth * 136
-  const farm2 = 40 - depth * 134
-  const lead = ik(hipX, hipY, hipX + 30, GROUND, L.thigh, L.shin, KNEE_FORWARD)
-  const back = ik(hipX, hipY, hipX + 8, GROUND, L.thigh, L.shin, KNEE_FORWARD)
-  return side({
-    hipX,
-    hipY,
-    torso,
-    uarm: elbowAng,
-    farm,
-    uarm2: elbowAng + 7,
-    farm2,
-    thigh: lead.a1,
-    shin: lead.a2,
-    foot: 88,
-    thigh2: back.a1,
-    shin2: back.a2,
-    foot2: 90,
-  })
+  const lean = 28 + (14 - 28) * depth
+  return leanPose(CURL_HEEL, lean, CURL_GRIP, 1)
 }
 
 export const CALF_POST = { x: 280, y: GROUND, h: 164 }
@@ -304,16 +312,16 @@ export function calfPose(height: number): SidePose {
   const hipY = ankleY - 100
   const stance = ik(hipX, hipY, ankleX, ankleY, L.thigh, L.shin, KNEE_FORWARD)
   const shoulder = tip(hipX, hipY, 2, L.torso)
-  const bell = ik(shoulder.x, shoulder.y, hipX + 8, hipY - 2, L.uarm, L.farm, 1)
-  const support = ik(shoulder.x, shoulder.y, CALF_POST.x, 170, L.uarm, L.farm, -1)
+  // Elbow hangs under the reach to the post. The bell arm is straight down, set below.
+  const support = ik(shoulder.x, shoulder.y, CALF_POST.x, shoulder.y + 6, L.uarm, L.farm, 1)
   // Free foot behind the standing calf, off the floor. Knee stays in front of that foot.
   const free = ik(hipX, hipY, hipX - 20, GROUND - 52, L.thigh, L.shin, KNEE_FORWARD)
   return side({
     hipX,
     hipY,
     torso: 2,
-    uarm: bell.a1,
-    farm: bell.a2,
+    uarm: 178,
+    farm: 184,
     uarm2: support.a1,
     farm2: support.a2,
     thigh: stance.a1,
@@ -325,38 +333,19 @@ export function calfPose(height: number): SidePose {
   })
 }
 
-const ROW_ANKLE = { x: 88, y: GROUND - 6 }
-const ROW_EXT = 66
-const ROW_PULL = 44
-const rowTop = plank(ROW_ANKLE.x, ROW_ANKLE.y, ROW_PULL)
-const rowRibs = tip(rowTop.shoulder.x, rowTop.shoulder.y, ROW_PULL + 180, 34)
-export const ROW_GRIP = tip(rowRibs.x, rowRibs.y, ROW_PULL - 90, 8)
-export const ROW_GRIP_FAR = { x: ROW_GRIP.x - 7, y: ROW_GRIP.y + 1 }
-export const ROW_TOE = { x: ROW_ANKLE.x - 18, y: GROUND }
-export const ROW_TOE_FAR = { x: ROW_TOE.x - 10, y: GROUND }
+const ROW_HEEL = 280
+const ROW_END = leanBody(ROW_HEEL, 28)
+export const ROW_GRIP = tip(ROW_END.shoulder.x, ROW_END.shoulder.y, ROW_END.torso + 150, 36)
+export const ROW_GRIP_FAR = { x: ROW_GRIP.x - 9, y: ROW_GRIP.y - 2 }
+const ROW_START = leanBody(ROW_HEEL, 46)
+const rowArm = ang(ROW_START.shoulder.x, ROW_START.shoulder.y, ROW_GRIP.x, ROW_GRIP.y)
+export const ROW_ANCHOR = tip(ROW_GRIP.x, ROW_GRIP.y, rowArm, 68)
+export const ROW_ANCHOR_FAR = { x: ROW_ANCHOR.x - 9, y: ROW_ANCHOR.y }
 
+/** Heels stay down. The body pivots up until the hands meet the ribs. Elbows point down. */
 export function rowPose(depth: number): SidePose {
-  const torso = ROW_EXT + (ROW_PULL - ROW_EXT) * depth
-  const { hip } = plank(ROW_ANKLE.x, ROW_ANKLE.y, torso)
-  const shoulder = tip(hip.x, hip.y, torso, L.torso)
-  const near = ik(shoulder.x, shoulder.y, ROW_GRIP.x, ROW_GRIP.y, L.uarm, L.farm, -1)
-  const far = ik(shoulder.x, shoulder.y, ROW_GRIP_FAR.x, ROW_GRIP_FAR.y, L.uarm, L.farm, -1)
-  const leg = torso + 180
-  return side({
-    hipX: hip.x,
-    hipY: hip.y,
-    torso,
-    uarm: near.a1,
-    farm: near.a2,
-    uarm2: far.a1,
-    farm2: far.a2,
-    thigh: leg,
-    shin: leg,
-    foot: ang(ROW_ANKLE.x, ROW_ANKLE.y, ROW_TOE.x, ROW_TOE.y),
-    thigh2: leg + 1.5,
-    shin2: leg + 1.5,
-    foot2: ang(ROW_ANKLE.x - 6, ROW_ANKLE.y, ROW_TOE_FAR.x, ROW_TOE_FAR.y),
-  })
+  const lean = 46 + (28 - 46) * depth
+  return leanPose(ROW_HEEL, lean, ROW_GRIP, 1)
 }
 
 export function rdlPose(depth: number): SidePose {
@@ -365,84 +354,81 @@ export function rdlPose(depth: number): SidePose {
   const hipY = GROUND - 102 + depth * 3
   const torso = depth * 72
   const stance = ik(hipX, hipY, ankleX, GROUND, L.thigh, L.shin, KNEE_FORWARD)
-  const shoulder = tip(hipX, hipY, torso, L.torso)
-  const balance = ik(shoulder.x, shoulder.y, shoulder.x - 16, shoulder.y + 16 + depth * 20, L.uarm, L.farm, -1)
-  const bell = ik(shoulder.x, shoulder.y, shoulder.x + 8, shoulder.y + 66, L.uarm, L.farm, 1)
-  const back = torso + 180
-  const extended = tip(hipX, hipY, back, L.thigh + L.shin - 2)
-  const trail = safeLeg(
-    hipX,
-    hipY,
-    ankleX - 18 + (extended.x - (ankleX - 18)) * depth,
-    GROUND + (extended.y - GROUND) * depth,
-  )
+  const reach = L.thigh + L.shin - 0.6
+  const lifted = torso + 180
+  const want = 180 + (lifted - 180) * depth
+  const footAt = (angle: number) => tip(hipX, hipY, angle, reach)
+  let thigh2 = want
+  let shin2 = want
+  let foot2 = want
+  if (footAt(want).y > GROUND - 1) {
+    const planted = ik(hipX, hipY, hipX - 16 - depth * 10, GROUND, L.thigh, L.shin, KNEE_FORWARD)
+    thigh2 = planted.a1
+    shin2 = planted.a2
+    foot2 = 88
+  }
   return side({
     hipX,
     hipY,
     torso,
-    uarm: balance.a1,
-    farm: balance.a2,
-    uarm2: bell.a1,
-    farm2: bell.a2,
+    uarm: 200,
+    farm: 204,
+    uarm2: 178,
+    farm2: 184,
     thigh: stance.a1,
     shin: stance.a2,
     foot: 90,
-    thigh2: trail.a1,
-    shin2: trail.a2,
-    foot2: trail.a2 + 8,
+    thigh2,
+    shin2,
+    foot2,
   })
 }
 
 export function gobletPose(depth: number): SidePose {
   const base = squatPose(depth)
   const shoulder = tip(base.hipX, base.hipY, base.torso, L.torso)
-  const hold = { x: shoulder.x + 18, y: shoulder.y + 16 }
-  const near = ik(shoulder.x, shoulder.y, hold.x, hold.y, L.uarm, L.farm, 1)
-  const far = ik(shoulder.x - 2, shoulder.y - 1, hold.x - 8, hold.y + 2, L.uarm, L.farm, 1)
+  const hold = { x: shoulder.x + 16, y: shoulder.y + 32 }
+  const near = ik(shoulder.x, shoulder.y, hold.x, hold.y, L.uarm, L.farm, -1)
+  const far = ik(shoulder.x, shoulder.y, hold.x - 6, hold.y + 3, L.uarm, L.farm, -1)
   return { ...base, uarm: near.a1, farm: near.a2, uarm2: far.a1, farm2: far.a2 }
 }
 
+export const FLY_ANCHOR_L = { x: 212, y: 78 }
+export const FLY_ANCHOR_R = { x: 248, y: 78 }
+const FLY_R = 136
+const FLY_OPEN = 38
+
+/** Hands travel on a fixed-length strap from shoulder-width anchors. Arms stay long. */
 export function flyPose(depth: number): FrontPose {
-  const knee = 3
+  const knee = 4
   const hipY = GROUND - frontLegDrop(knee)
-  const shoulderY = hipY - L.torso
-  const cx = 230
-  const spread = 20 + depth * 86
-  const drop = 36 - depth * 16
+  const rad = ((depth * FLY_OPEN) * Math.PI) / 180
+  const gripL = {
+    x: FLY_ANCHOR_L.x - Math.sin(rad) * FLY_R,
+    y: FLY_ANCHOR_L.y + Math.cos(rad) * FLY_R,
+  }
+  const gripR = {
+    x: FLY_ANCHOR_R.x + Math.sin(rad) * FLY_R,
+    y: FLY_ANCHOR_R.y + Math.cos(rad) * FLY_R,
+  }
   return front({
-    hipX: cx,
+    hipX: 230,
     hipY,
-    shoulderY,
+    shoulderY: hipY - L.torso,
     shoulderW: 36,
-    gripLX: cx - spread,
-    gripLY: shoulderY + drop,
-    gripRX: cx + spread,
-    gripRY: shoulderY + drop,
-    gripBend: 1,
+    gripLX: gripL.x,
+    gripLY: gripL.y,
+    gripRX: gripR.x,
+    gripRY: gripR.y,
+    gripBend: -1,
     kneeL: knee,
     kneeR: knee,
-    ringRoll: depth * 10,
+    ringRoll: 0,
   })
 }
 
-export function hangPose(lift: number): FrontPose {
-  const shoulderY = HANG_BAR.gripY + 76 - lift * 8
-  return front({
-    hipX: 230,
-    hipY: shoulderY + L.torso,
-    shoulderY,
-    shoulderW: 44 - lift * 8,
-    abdL: 174,
-    abdR: 174,
-    elbL: 5,
-    elbR: 5,
-    forwardL: 0,
-    forwardR: 0,
-    kneeL: 8,
-    kneeR: 11,
-    legOutL: 4,
-    legOutR: 6,
-  })
+export function hangPose(lift: number): SidePose {
+  return hangSidePose(lift)
 }
 
 export function circlePose(abd: number): FrontPose {
@@ -463,30 +449,33 @@ export function circlePose(abd: number): FrontPose {
   })
 }
 
+const ER_HIP = { x: 300, y: GROUND - 14 }
+const ER_SHOULDER = tip(ER_HIP.x, ER_HIP.y, -90, L.torso)
+export const ER_ELBOW = { x: ER_SHOULDER.x + 36, y: ER_SHOULDER.y - 22 }
+const ER_LOW = 108
+const ER_HIGH = 4
+
 export function erPose(height: number): SidePose {
   const torso = -90
-  const hipX = 318
-  const hipY = GROUND - 18
-  const shoulder = tip(hipX, hipY, torso, L.torso)
-  const uarm = 98
-  const elbow = tip(shoulder.x, shoulder.y, uarm, L.uarm)
-  const farm = 50 - height * 62
-  const wrist = tip(elbow.x, elbow.y, farm, L.farm)
+  const farm = ER_LOW + (ER_HIGH - ER_LOW) * height
+  const wrist = tip(ER_ELBOW.x, ER_ELBOW.y, farm, L.farm)
+  const elbow2 = { x: ER_SHOULDER.x - 41, y: GROUND - 9 }
+  const wrist2 = { x: elbow2.x - 36, y: GROUND - 9 }
   return side({
-    hipX,
-    hipY,
+    hipX: ER_HIP.x,
+    hipY: ER_HIP.y,
     torso,
-    uarm: ang(shoulder.x, shoulder.y, elbow.x, elbow.y),
-    farm: ang(elbow.x, elbow.y, wrist.x, wrist.y),
-    uarm2: 104,
-    farm2: 112,
-    thigh: 92,
-    shin: 94,
+    uarm: ang(ER_SHOULDER.x, ER_SHOULDER.y, ER_ELBOW.x, ER_ELBOW.y),
+    farm: ang(ER_ELBOW.x, ER_ELBOW.y, wrist.x, wrist.y),
+    uarm2: ang(ER_SHOULDER.x, ER_SHOULDER.y, elbow2.x, elbow2.y),
+    farm2: ang(elbow2.x, elbow2.y, wrist2.x, wrist2.y),
+    thigh: 90,
+    shin: 90,
     foot: 86,
-    thigh2: 98,
-    shin2: 102,
+    thigh2: 93,
+    shin2: 93,
     foot2: 88,
-    handBend: -6,
+    handBend: -8,
   })
 }
 
@@ -500,8 +489,13 @@ export function wristPose(curl: number): SidePose {
   const far = ik(hipX, hipY, 228, GROUND, L.thigh, L.shin, KNEE_FORWARD)
   const shoulder = tip(hipX, hipY, torso, L.torso)
   const knee = tip(hipX, hipY, near.a1, L.thigh)
-  const wrist = { x: knee.x + 18, y: knee.y - 4 }
-  const arm = ik(shoulder.x, shoulder.y, wrist.x, wrist.y, L.uarm, L.farm, 1)
+  const wrist = {
+    x: hipX + (knee.x - hipX) * 0.42,
+    y: hipY + (knee.y - hipY) * 0.42 - 2,
+  }
+  const above = ik(shoulder.x, shoulder.y, wrist.x, wrist.y, L.uarm, L.farm, -1)
+  const below = ik(shoulder.x, shoulder.y, wrist.x, wrist.y, L.uarm, L.farm, 1)
+  const arm = above.joint.y <= below.joint.y ? above : below
   return side({
     hipX,
     hipY,
@@ -521,4 +515,3 @@ export function wristPose(curl: number): SidePose {
 }
 
 export const GROUND_Y = GROUND
-export const HANG_BAR = { x1: 70, x2: 400, y: 48, gripY: 58 }
