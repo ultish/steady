@@ -46,8 +46,16 @@ function frontPoints(joints: FrontJoints): Pt[] {
 function addGear(part: AnimPart, add: (p: Pt) => void) {
   for (const item of part.gear) {
     if (item.type === 'bar') {
-      add({ x: item.x1, y: item.y - 8 })
-      add({ x: item.x2, y: item.y + 92 })
+      if (item.side) {
+        add({ x: item.side.x - 24, y: item.side.y - 86 })
+        add({ x: item.side.x + 48, y: item.side.y + 14 })
+      } else {
+        add({ x: item.x1, y: item.y - 8 })
+        add({ x: item.x2, y: item.y + 92 })
+      }
+    } else if (item.type === 'floor') {
+      add({ x: 40, y: item.y })
+      add({ x: 420, y: item.y })
     } else if (item.type === 'couch') {
       add({ x: item.x, y: item.y })
       add({ x: item.x + item.w, y: item.y + item.h + 18 })
@@ -61,6 +69,9 @@ function addGear(part: AnimPart, add: (p: Pt) => void) {
     } else if (item.type === 'rings-front') {
       add({ x: item.left, y: item.anchorY })
       add({ x: item.right, y: item.anchorY })
+    } else if (item.type === 'arc') {
+      add({ x: item.x - item.r, y: item.y - item.r })
+      add({ x: item.x + item.r, y: item.y + item.r })
     } else if (item.type === 'post') {
       add({ x: item.x - 8, y: item.y })
       add({ x: item.x + 8, y: item.y - item.h })
